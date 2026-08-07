@@ -1,0 +1,178 @@
+---
+title: "hOUwie_700m-minTN"
+output: html_document
+date: "2026-06-12"
+---
+
+```{r}
+library(ape)
+library(geiger)
+library(phytools)
+library(corHMM)
+library(tidyverse)
+library(parallel)
+# library(MuMIn)
+library(qgraph)
+library(OUwie)
+library(reshape2)
+library(picante)
+# library(adephylo)
+library(plyr)
+library(stringr)
+require(rgl)
+require(qpcR)
+# library(mvMORPH)
+library(reshape)
+library(ggplot2)
+library(phylolm)
+library(Hmisc)
+library(cowplot)
+library(ggplot2)
+
+
+# options(future.globals.maxSize = 8 * 1024^3)
+# plan("multisession", workers = 20)
+# plan(multicore, workers = 12) 
+```
+
+
+
+```{r}
+# Set working directory
+setwd("")
+
+# Load phylogenetic tree and dataset
+tree <- read.nexus("mcc_thinned_allruns.trees")
+datos <- read.csv("TableS1_final_July31-2026.csv", row.names = 1)
+colnames(datos)
+
+## For island species
+
+# datos <- datos[datos$Landmass == "Island", ]
+# head(datos)
+# nrow(datos)
+
+
+
+## For mainland species
+
+# datos <- datos[datos$Landmass == "Mainland", ]
+# head(datos)
+# nrow(datos)
+```
+
+
+```{r}
+# Match data with phylogenetic tree
+match_all <- treedata(phy=tree, data=datos)
+pruned <- match_all$phy # Pruned tree with matched data
+plot(pruned)
+tree2 <- ladderize(pruned) # Reorder tree branches
+plot(tree2)
+
+# Prepare dataset
+datos2 <- match_all$data
+datos2 <- as.data.frame(datos2)
+datos2["species"] <- row.names(datos2)
+rownames(datos2) <- NULL
+head(datos2)
+# Select and rename relevant columns
+dat1 <- datos2[, c(1, 5, 9)] # Selecting species, Region, and minTN; we modified the second column depending on the cutoff we were analyzing
+colnames(dat1) <- c("species", "region", "mintn")
+dat1$ctmin <- as.numeric(dat1$ctmin)
+
+# Check dataset structure
+sapply(dat1, class)
+table(is.na(dat1$ctmin))
+unique(dat1$ctmin)
+str(dat1)
+head(dat1)
+
+# Ensure species names in dataset match tree tip labels
+all(dat1$species %in% tree$tip.label)
+```
+
+
+```{r}
+bm1.m1 <- hOUwie(tree2, dat1, rate.cat=1, discrete_model="ER", continuous_model="BM1", nSim=100, ncores = 5, n_starts = 5)
+bmv.m1 <- hOUwie(tree2, dat1, rate.cat=1, discrete_model="ER", continuous_model="BMV", nSim=100, ncores = 5, n_starts = 5)
+ou1.m1 <- hOUwie(tree2, dat1, rate.cat=1, discrete_model="ER", continuous_model="OU1", nSim=100, ncores = 5, n_starts = 5)
+oua.m1 <- hOUwie(tree2, dat1, rate.cat=1, discrete_model="ER", continuous_model="OUA", nSim=100, ncores = 5, n_starts = 5)
+ouv.m1 <- hOUwie(tree2, dat1, rate.cat=1, discrete_model="ER", continuous_model="OUV", nSim=100, ncores = 5, n_starts = 5)
+oum.m1 <- hOUwie(tree2, dat1, rate.cat=1, discrete_model="ER", continuous_model="OUM", nSim=100, ncores = 5, n_starts = 5)
+ouva.m1 <- hOUwie(tree2, dat1, rate.cat=1, discrete_model="ER", continuous_model="OUVA", nSim=100, ncores = 5, n_starts = 5)
+oumv.m1 <- hOUwie(tree2, dat1, rate.cat=1, discrete_model="ER", continuous_model="OUMV", nSim=100, ncores = 5, n_starts = 5)
+ouma.m1 <- hOUwie(tree2, dat1, rate.cat=1, discrete_model="ER", continuous_model="OUMA", nSim=100, ncores = 5, n_starts = 5)
+oumva.m1 <- hOUwie(tree2, dat1, rate.cat=1, discrete_model="ER", continuous_model="OUMVA", nSim=100, ncores = 5, n_starts = 5)
+```
+
+
+```{r}
+akaike.weights <- function(x) {
+  # x is a vector of AIC or AICc values
+  delta <- x - min(x)  # Calculate delta AICc
+  rel_lik <- exp(-0.5 * delta)  # Relative likelihoods
+  weights <- rel_lik / sum(rel_lik)  # Normalize to sum to 1
+  return(list(weights = weights, delta = delta, rel.lik = rel_lik))
+}
+```
+
+```{r}
+aicc.m1 <- cbind(bm1.m1$AICc, bmv.m1$AICc, ou1.m1$AICc, oua.m1$AICc, ouv.m1$AICc, oum.m1$AICc,
+                 ouva.m1$AICc, oumv.m1$AICc, ouma.m1$AICc, oumva.m1$AICc)
+akaike.m1 <- akaike.weights(aicc.m1)
+w.m1 <- akaike.m1$weights
+names(w.m1) <- c("BM1", "BMV", "OU1", "OUA", "OUV", "OUM", "OUVA", "OUMV", "OUMA", "OUMVA")
+barplot(w.m1)
+```
+
+
+```{r}
+model_set_all <- list(bm1_fit_m1=bm1.m1, bmv_fit_m1=bmv.m1, ou1_fit_m1=ou1.m1, 
+                      oua_fit_m1=oua.m1, ouv_fit_m1=ouv.m1, oum_fit_m1=oum.m1, ouva_fit_m1=ouva.m1, 
+                      oumv_fit_m1=oumv.m1, ouma_fit_m1=ouma.m1, oumva_fit_m1=oumva.m1)
+
+
+aicc.m <- cbind(bm1.m1$AICc, bmv.m1$AICc, ou1.m1$AICc, oua.m1$AICc, ouv.m1$AICc, oum.m1$AICc,
+                ouva.m1$AICc, oumv.m1$AICc, ouma.m1$AICc, oumva.m1$AICc)
+```
+
+
+```{r}
+# Save Data & Model Results
+save.image("hOUwie_700m_minTN_allSpecies.RData")
+
+model_set_all2 <- print(getModelTable(model_set_all))
+write.csv(model_set_all2, file = "hOUwie_700m_minTN_allSpecies_models.csv")
+
+model_avg_pars <- getModelAvgParams(model_set_all)
+write.csv(model_avg_pars, file = "hOUwie_700m_minTN_allSpecies_perSpecies.csv")
+
+print(head(model_avg_pars))
+
+# Prepare Data for Plotting
+plot_data <- melt(model_avg_pars)
+```
+
+
+```{r}
+plot <- ggplot(plot_data, aes(x = tip_state, y = value, color = tip_state)) +
+  geom_point(size = 5, shape = 21) +  # Plot data points
+  stat_summary(fun = mean, geom = "point", aes(group = 1, size = 2)) +  # Add mean
+  stat_summary(fun.data = "mean_se", geom = "errorbar", aes(group = 1), width = 0.15, color = "black") +  # Error bars
+  theme_classic() +
+  facet_wrap(~variable, scales = "free")
+
+print(plot)
+```
+
+
+```{r}
+# Generate Model Average Parameter Prelimirary Plot
+jpeg(file="hOUwie_700m_minTN_allSpecies.jpg", width = 8, height = 8, units="in", res=300)
+
+print(plot)
+
+dev.off()
+```
+
